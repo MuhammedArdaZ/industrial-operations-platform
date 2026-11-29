@@ -16,7 +16,8 @@ public record AlertResponse(
         String message,
         Instant triggeredAt,
         Instant resolvedAt,
-        Instant acknowledgedAt) {
+        Instant acknowledgedAt,
+        Long version) {
 
     public static AlertResponse from(Alert alert) {
         return new AlertResponse(
@@ -31,6 +32,7 @@ public record AlertResponse(
                 alert.getMessage(),
                 alert.getTriggeredAt(),
                 alert.getResolvedAt(),
-                alert.getAcknowledgedAt());
+                alert.getAcknowledgedAt(),
+                alert.getVersion());
     }
 }
