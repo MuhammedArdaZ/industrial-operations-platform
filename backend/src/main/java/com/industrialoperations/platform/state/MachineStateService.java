@@ -1,5 +1,6 @@
 package com.industrialoperations.platform.state;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -42,5 +43,10 @@ public class MachineStateService {
         return machineLatestStateRepository.findById(machineId)
                 .orElseThrow(() -> new MachineStateNotFoundException(
                         "No telemetry-derived state found for machine: " + machineId));
+    }
+
+    @Transactional(readOnly = true)
+    public List<MachineLatestState> getAllLatestStates() {
+        return machineLatestStateRepository.findAllByOrderByMachineIdAsc();
     }
 }
