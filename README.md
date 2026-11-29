@@ -173,6 +173,9 @@ Query the live machine latest-state projection (use the `machineId` printed in t
 # Query latest operational state projection
 curl -s http://localhost:8080/api/v1/machines/<MACHINE_ID>/latest-state | jq .
 
+# Snapshot of every machine's latest state (dashboard first load)
+curl -s http://localhost:8080/api/v1/machine-states | jq .
+
 # List all currently active alerts
 curl -s http://localhost:8080/api/v1/alerts | jq .
 

@@ -6,7 +6,7 @@ import java.util.UUID;
 
 public record MachineLatestStateResponse(UUID machineId, UUID telemetryId, UUID eventId, String sourceMessageId,
         String sensorId, Instant occurredAt, Instant receivedAt,
-        BigDecimal temperature, BigDecimal vibration) {
+        BigDecimal temperature, BigDecimal vibration, Long version) {
 
     public static MachineLatestStateResponse from(MachineLatestState machineLatestState) {
         return new MachineLatestStateResponse(
@@ -18,6 +18,7 @@ public record MachineLatestStateResponse(UUID machineId, UUID telemetryId, UUID 
                 machineLatestState.getOccurredAt(),
                 machineLatestState.getReceivedAt(),
                 machineLatestState.getTemperature(),
-                machineLatestState.getVibration());
+                machineLatestState.getVibration(),
+                machineLatestState.getVersion());
     }
 }
