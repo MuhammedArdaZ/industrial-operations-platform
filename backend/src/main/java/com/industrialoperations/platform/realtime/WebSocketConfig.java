@@ -1,0 +1,41 @@
+package com.industrialoperations.platform.realtime;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.MessageBrokerRegistry;
+import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
+import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
+import org.springframework.web.socket.config.annotation.WebSocketMessageBrokerConfigurer;
+
+@Configuration
+@EnableWebSocketMessageBroker
+public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
+
+    private final String[] allowedOrigins;
+
+    public WebSocketConfig(@Value("${platform.realtime.allowed-origins}") String[] allowedOrigins) {
+        this.allowedOrigins = allowedOrigins;
+    }
+
+    /*
+     * Plain WebSocket, no SockJS fallback: the bundled frontend targets modern
+     * browsers on a known network. The browser sends an Origin header with the
+     * handshake but does not enforce CORS on it, so the server rejects any
+     * origin outside the configured list with 403.
+     */
+    @Override
+    public void registerStompEndpoints(StompEndpointRegistry registry) {
+        registry.addEndpoint("/ws")
+                .setAllowedOrigins(allowedOrigins);
+    }
+
+    /*
+     * In-memory broker for server-to-browser fan-out on /topic. No application
+     * destination prefix (/app): browsers only subscribe, and operator actions
+     * such as acknowledge go through REST.
+     */
+    @Override
+    public void configureMessageBroker(MessageBrokerRegistry registry) {
+        registry.enableSimpleBroker("/topic");
+    }
+}

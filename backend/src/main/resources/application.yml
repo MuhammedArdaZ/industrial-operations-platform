@@ -38,6 +38,11 @@ platform:
     client-id: ${MQTT_CLIENT_ID:industrial-operations-ingestion}
     topic-filter: ${MQTT_TOPIC_FILTER:industrial/v1/telemetry/+}
     qos: ${MQTT_QOS:1}
+  realtime:
+    # Comma-separated browser origins allowed to open the STOMP WebSocket.
+    # WebSocket handshakes are not covered by CORS, so this list is the only
+    # cross-site guard. Never set it to "*".
+    allowed-origins: ${REALTIME_ALLOWED_ORIGINS:http://localhost:5173}
 
 management:
   endpoints:
