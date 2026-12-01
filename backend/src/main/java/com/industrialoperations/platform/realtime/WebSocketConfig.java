@@ -2,6 +2,7 @@ package com.industrialoperations.platform.realtime;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
 import org.springframework.web.socket.config.annotation.EnableWebSocketMessageBroker;
 import org.springframework.web.socket.config.annotation.StompEndpointRegistry;
@@ -37,5 +38,16 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     @Override
     public void configureMessageBroker(MessageBrokerRegistry registry) {
         registry.enableSimpleBroker("/topic");
+    }
+
+    /*
+     * Browsers only subscribe. Without this guard a client SEND to /topic/** is
+     * routed straight to the simple broker and fanned out to every subscriber
+     * (spoofed broadcast); the origin check does not stop clients that omit the
+     * Origin header or script running on an allowed origin.
+     */
+    @Override
+    public void configureClientInboundChannel(ChannelRegistration registration) {
+        registration.interceptors(new InboundFrameGuard());
     }
 }
