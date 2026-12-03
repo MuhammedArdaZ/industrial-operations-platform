@@ -59,6 +59,7 @@ The platform ingests high-frequency telemetry from factory floor sensors via MQT
 - **[ADR-010: Stateful Alerting Engine and Hysteresis](docs/adr/ADR-010-alerting-engine-and-hysteresis.md)** — In-pipeline operational threshold evaluation, anti-spam alert row deduplication, noise suppression hysteresis deadbands (clearing at 85.0°C / 0.60g), and operator lifecycle management via Flyway V4 composite indexes and Flyway V5 partial unique index.
 - **[ADR-011: Cloud Deployment Architecture & Container Orchestration](docs/adr/ADR-011-cloud-deployment-and-containerization.md)** — Production-like deployment on AWS EC2 (`m7i-flex.large`) using multi-stage Docker build and Docker Compose orchestration with dynamic public IP management.
 - **[ADR-012: Acknowledge MQTT Only After Kafka Publish Confirmation](docs/adr/ADR-012-mqtt-ack-after-kafka-publish.md)** — Closes the ingress loss window: the MQTT `PUBACK` is sent only after Kafka acknowledges the record, with bounded waits (`KAFKA_PUBLISH_TIMEOUT`, `KAFKA_MAX_BLOCK_MS`) and an asynchronous MQTT subscribe that removes a Paho callback-thread deadlock on reconnect.
+- **[ADR-013: Real-Time Push of Committed State over STOMP/WebSocket](docs/adr/ADR-013-realtime-push-over-stomp.md)** — Pushes alert and machine-state changes to browsers only after the database commit (`AFTER_COMMIT`), best-effort with REST as the source of truth, an origin allowlist plus an inbound frame guard, and per-session slow-client limits (`REALTIME_SEND_TIME_LIMIT`, `REALTIME_SEND_BUFFER_SIZE_LIMIT`) that keep a frozen browser from blocking the pipeline.
 
 ---
 
@@ -72,6 +73,7 @@ The codebase is organized by business feature/domain rather than generic technic
 - `telemetry` — Immutable event processing, Kafka producer/consumer adapters, historical storage, and DLT replay.
 - `state` — Optimized latest-state projection derived from telemetry events.
 - `alert` — Threshold anomaly detection, anti-spam deduplication, hysteresis auto-clearing, and incident lifecycle management.
+- `realtime` — STOMP/WebSocket endpoint and push of committed alert and machine-state events to browsers (depends on `state` and `alert`, never the reverse).
 - `common` — Narrowly scoped, cross-cutting primitives only.
 
 ---
@@ -82,6 +84,7 @@ The codebase is organized by business feature/domain rather than generic technic
 - **Framework:** Spring Boot 3.5 (Spring MVC, Spring Data JPA, Spring Kafka)
 - **Database & Migrations:** PostgreSQL 16+, Flyway Versioned Migrations (`V1 Baseline`, `V2 Idempotency Constraints`, `V3 Optimistic Locking Version`, `V4 Alerting Engine & Composite Indexes`, `V5 Open Alerts Partial Unique Index`)
 - **Messaging & Ingress:** Eclipse Mosquitto (MQTT 3.1.1), Apache Kafka 3.7+
+- **Real-Time Push:** Spring WebSocket with STOMP and the in-memory simple broker
 - **Observability & Metrics:** Spring Boot Actuator, Micrometer Prometheus, Prometheus v2.51, Grafana 10.4
 - **Testing & Verification:** JUnit 5, AssertJ, Testcontainers (PostgreSQL, Kafka), Awaitility
 - **CI/CD, Containerization & Tooling:** GitHub Actions, Docker, Docker Compose, Python 3 (Sensor Simulator)
@@ -138,6 +141,14 @@ Ingress failure handling can be tuned with environment variables (ADR-012):
 |---|---|---|
 | `KAFKA_PUBLISH_TIMEOUT` | `10s` | How long ingestion waits for the Kafka acknowledgement before rejecting the MQTT message (no `PUBACK`, so the broker redelivers). |
 | `KAFKA_MAX_BLOCK_MS` | `5000` | How long `KafkaProducer.send()` may block on metadata or a full buffer when Kafka is unreachable. |
+
+The real-time WebSocket endpoint (`/ws`) is configured with (ADR-013):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `REALTIME_ALLOWED_ORIGINS` | `http://localhost:5173` | Comma-separated browser origins allowed to open the WebSocket. Never `*`. |
+| `REALTIME_SEND_TIME_LIMIT` | `10s` | A browser whose socket write has been stuck longer than this is disconnected (checked when its next message arrives). |
+| `REALTIME_SEND_BUFFER_SIZE_LIMIT` | `512KB` | Per-browser memory cap for messages queued behind a stuck write. |
 
 #### Step B: Access Observability & Dashboards
 
@@ -234,4 +245,11 @@ The cloud deployment runs the complete stack via Docker Compose: Mosquitto MQTT,
   - [x] REST API endpoints (`/api/v1/alerts`, `/api/v1/alerts/machines/{machineId}`, `/api/v1/alerts/{alertId}/acknowledge`)
   - [x] Full lifecycle integration testing (`ACTIVE` → `ACKNOWLEDGED` → `RESOLVED`, `AlertIntegrationTest`)
   - [x] Cloud deployment to AWS EC2 (`<EC2_PUBLIC_IP>`) with multi-stage Docker build (ADR-011)
+- [ ] **Phase 5 — Live Factory Floor (in progress):**
+  - [x] Alert lifecycle events, open-alert `?status=` filter, 404/409 acknowledge errors, and bulk `GET /api/v1/machine-states` snapshot
+  - [x] STOMP/WebSocket push of committed alert and machine-state events (`AFTER_COMMIT`, `/topic/alerts`, `/topic/machine-states`, ADR-013)
+  - [x] Origin allowlist and inbound frame guard against spoofed broadcasts (`InboundFrameGuard`, `RealtimeWebSocketIntegrationTest`)
+  - [x] Slow-client send limits, configurable and pinned by tests (`SlowClientSessionLimitsTest`)
+  - [ ] Grafana panel for the outbound WebSocket queue
+  - [ ] Live dashboard frontend (React + TypeScript), snapshot-on-connect with version-based gap detection
 

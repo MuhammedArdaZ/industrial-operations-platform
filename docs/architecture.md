@@ -19,6 +19,7 @@ No microservices are planned. A service is extracted only when concrete evidence
 | Dead Letter Topic & Replay | Failure quarantine & recovery | Quarantines poison pills in `telemetry-events-dlt` and supports controlled operator replay via `TelemetryDltReplayService` (ADR-006, ADR-007) |
 | Application/domain modules | Business rules and use cases | Machine, sensor, telemetry, latest state, alerts, and metrics instrumentation |
 | PostgreSQL | Durable system of record | Machine/sensor data, immutable deduplicated telemetry history, optimistic-locked state projection, and stateful alerts |
+| Real-time push | Live browser updates | Pushes committed alert and machine-state events over STOMP/WebSocket (`/ws`, `/topic/alerts`, `/topic/machine-states`) with per-session slow-client limits (ADR-013) |
 | Prometheus & Grafana | Real-time observability | Scrapes `/actuator/prometheus` (:9090) and displays live throughput, duplicates, percentiles, and JVM metrics (:3000) (ADR-009) |
 
 ## Telemetry Event Flow & Infrastructure
@@ -191,12 +192,13 @@ com.industrialoperations.platform
 ├── state/         # latest-state projection and query use cases
 ├── alert/         # alerting domain, evaluation service, anti-spam & hysteresis rules, REST adapter
 ├── ingestion/     # MQTT contract, validation, sensor lookup, event creation, Kafka handoff
+├── realtime/      # STOMP/WebSocket endpoint, inbound frame guard, AFTER_COMMIT push of state/alert events
 └── common/        # narrowly scoped cross-cutting primitives; never a home for feature behavior
 ```
 
 Within a feature, `domain`, `application`, and `infrastructure` subpackages may be used when they clarify ownership. REST adapters stay with their feature; MQTT stays in `ingestion`; Kafka adapters stay in `telemetry` unless a later extraction makes another home clearer.
 
-Allowed dependency direction is adapters/infrastructure -> application -> domain. Feature dependencies follow machine <- sensor <- telemetry. `telemetry` depends on `state`, not the other way round: ADR-003 requires telemetry persistence and the latest-state projection to commit in one transaction, so telemetry invokes the projection synchronously. `state` owns the input contract of that call (`LatestStateUpdate`) and must not depend on telemetry's types or infrastructure. `telemetry` also invokes `alert` synchronously (`AlertService.evaluateTelemetry`) so that alert evaluation shares the same transaction (ADR-010); `alert` does not depend back on `telemetry`. `ingestion` may depend on the sensor lookup and telemetry publishing application contracts, but not on state or persistence implementations. Cross-feature interaction occurs through interfaces or small value types owned by the providing feature. `common` holds only behaviour-free primitives shared by more than one feature; `Measurements` lives there because the latest-state projection stores the same measurement set as telemetry history by definition. A type that acquires feature-specific rules leaves `common`. Dependencies must not point back upward or form cycles.
+Allowed dependency direction is adapters/infrastructure -> application -> domain. Feature dependencies follow machine <- sensor <- telemetry. `telemetry` depends on `state`, not the other way round: ADR-003 requires telemetry persistence and the latest-state projection to commit in one transaction, so telemetry invokes the projection synchronously. `state` owns the input contract of that call (`LatestStateUpdate`) and must not depend on telemetry's types or infrastructure. `telemetry` also invokes `alert` synchronously (`AlertService.evaluateTelemetry`) so that alert evaluation shares the same transaction (ADR-010); `alert` does not depend back on `telemetry`. `realtime` listens to event records published by `state` (`MachineStateEvent`) and `alert` (`AlertEvent`); neither module depends on `realtime` or on WebSocket types. `ingestion` may depend on the sensor lookup and telemetry publishing application contracts, but not on state or persistence implementations. Cross-feature interaction occurs through interfaces or small value types owned by the providing feature. `common` holds only behaviour-free primitives shared by more than one feature; `Measurements` lives there because the latest-state projection stores the same measurement set as telemetry history by definition. A type that acquires feature-specific rules leaves `common`. Dependencies must not point back upward or form cycles.
 
 ## Database schema & migration baseline
 
@@ -242,6 +244,26 @@ The alerting engine detects critical equipment anomalies in real time without op
 - **Operator Lifecycle Transitions:** `ACTIVE` $\rightarrow$ `ACKNOWLEDGED` (via operator REST call to `/api/v1/alerts/{alertId}/acknowledge`) $\rightarrow$ `RESOLVED` (automatically when telemetry safely drops below the recovery threshold).
 - **Concurrency & Partial Unique Index:** Guarded against race conditions via JPA `@Version` on `Alert` and Flyway V5 partial unique index `idx_alerts_open_unique ON alerts (machine_id, rule_type) WHERE status IN ('ACTIVE', 'ACKNOWLEDGED')`.
 
+## Real-Time Push (Phase 5)
+
+Committed changes are pushed to browsers over STOMP/WebSocket (ADR-013):
+
+```text
+Kafka consumer transaction (or REST acknowledge transaction)
+  -> MachineStateService / AlertService publish MachineStateEvent / AlertEvent (Spring application events)
+  -> commit
+  -> RealtimeEventPublisher (@TransactionalEventListener AFTER_COMMIT)
+       rolled back: nothing is pushed
+       push failure: logged, never affects the transaction, REST response or Kafka retry
+  -> SimpMessagingTemplate -> simple broker -> /topic/machine-states, /topic/alerts
+  -> clientOutboundChannel (thread pool) -> per-session ConcurrentWebSocketSessionDecorator -> browser
+```
+
+- Delivery is best-effort (at-most-once). Browsers load the REST snapshot (`GET /api/v1/machine-states`, `GET /api/v1/alerts?status=ACTIVE,ACKNOWLEDGED`) on connect and reconnect, then apply deltas, using `version` to discard stale messages and to detect gaps.
+- A browser whose write is stuck longer than `REALTIME_SEND_TIME_LIMIT` (10 s), or whose queue exceeds `REALTIME_SEND_BUFFER_SIZE_LIMIT` (512 KB), is disconnected with status 4500 and must reconnect. One stuck browser holds at most one outbound thread. Isolation ends once every `clientOutboundChannel` thread is stuck (see ADR-013, Limits).
+- The handshake is restricted to `REALTIME_ALLOWED_ORIGINS`. `InboundFrameGuard` rejects client `SEND`/`ACK`/`NACK`/transaction frames so browsers can only subscribe. There is no authentication yet.
+- The simple broker is in memory, so the design assumes a single instance.
+
 ## Verification, Testing & Observability Baseline
 
 The platform enforces verification across unit, integration, and operational tiers:
@@ -274,3 +296,4 @@ The platform enforces verification across unit, integration, and operational tie
 10. **[ADR-010: Stateful Alerting Engine and Hysteresis](adr/ADR-010-alerting-engine-and-hysteresis.md)** — In-pipeline operational threshold evaluation, anti-spam row deduplication, noise suppression hysteresis deadbands, and operator lifecycle management.
 11. **[ADR-011: Cloud Deployment Architecture & Container Orchestration](adr/ADR-011-cloud-deployment-and-containerization.md)** — Docker Compose on AWS EC2, self-contained multi-stage build, and dynamic public IP addressing.
 12. **[ADR-012: Acknowledge MQTT Only After Kafka Publish Confirmation](adr/ADR-012-mqtt-ack-after-kafka-publish.md)** — `PUBACK` only after the Kafka ack, bounded publish and `max.block.ms` waits, and asynchronous MQTT subscribe to avoid a Paho callback-thread deadlock.
+13. **[ADR-013: Real-Time Push of Committed State over STOMP/WebSocket](adr/ADR-013-realtime-push-over-stomp.md)** — `AFTER_COMMIT` push, REST as source of truth with version-based gap detection, origin allowlist and inbound frame guard, per-session slow-client limits, and single-instance limits.
