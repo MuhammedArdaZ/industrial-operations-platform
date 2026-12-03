@@ -27,20 +27,29 @@ import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
+import org.springframework.web.socket.messaging.SubProtocolWebSocketHandler;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
 import com.industrialoperations.platform.AbstractIntegrationTest;
 
 /**
  * End-to-end checks of the STOMP endpoint over a real WebSocket: the origin allowlist on the
- * handshake and the {@link InboundFrameGuard} on the clientInboundChannel.
+ * handshake and the {@link InboundFrameGuard} on the clientInboundChannel. Also pins that the
+ * slow-client send limits from configuration reach the handler that decorates every session.
  *
  * <p>RANDOM_PORT starts the embedded server (the base class uses a MOCK web environment), so this
  * class gets its own application context. Unlike {@link InboundFrameGuardTest}, these tests fail
  * if the guard is not registered in {@link WebSocketConfig}.
  */
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = "platform.realtime.allowed-origins=" + RealtimeWebSocketIntegrationTest.ALLOWED_ORIGIN)
+        properties = {
+                "platform.realtime.allowed-origins=" + RealtimeWebSocketIntegrationTest.ALLOWED_ORIGIN,
+                // Deliberately not Spring's defaults (10s / 512KB): if WebSocketConfig stopped
+                // applying the properties, the handler would keep its defaults and the limits
+                // test would still pass.
+                "platform.realtime.send-time-limit=3s",
+                "platform.realtime.send-buffer-size-limit=64KB"
+        })
 class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
 
     static final String ALLOWED_ORIGIN = "http://localhost:5173";
@@ -53,6 +62,9 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private SimpMessagingTemplate messagingTemplate;
+
+    @Autowired
+    private SubProtocolWebSocketHandler subProtocolWebSocketHandler;
 
     private WebSocketStompClient stompClient;
     private final List<StompSession> sessions = new ArrayList<>();
@@ -114,6 +126,14 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
             assertThat(next).as("subscriber should receive the marker").isNotNull();
             assertThat(next).doesNotContain("999999");
         } while (!next.equals("after-rejection"));
+    }
+
+    @Test
+    void shouldApplyConfiguredSendLimitsToSessionHandler() {
+        // The handler passes these to the ConcurrentWebSocketSessionDecorator it builds for each
+        // session (see SlowClientSessionLimitsTest for what the decorator does with them).
+        assertThat(subProtocolWebSocketHandler.getSendTimeLimit()).isEqualTo(3_000);
+        assertThat(subProtocolWebSocketHandler.getSendBufferSizeLimit()).isEqualTo(64 * 1024);
     }
 
     private StompSession connect(String origin, StompSessionHandlerAdapter handler) throws Exception {

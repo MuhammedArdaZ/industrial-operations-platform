@@ -43,6 +43,12 @@ platform:
     # WebSocket handshakes are not covered by CORS, so this list is the only
     # cross-site guard. Never set it to "*".
     allowed-origins: ${REALTIME_ALLOWED_ORIGINS:http://localhost:5173}
+    # A browser whose socket write has been stuck longer than this is closed
+    # (checked when the next message for it arrives). Primary slow-client policy.
+    send-time-limit: ${REALTIME_SEND_TIME_LIMIT:10s}
+    # Per-browser memory cap for messages queued behind a stuck write; not
+    # meant to trip before send-time-limit at current traffic (~400 B/s).
+    send-buffer-size-limit: ${REALTIME_SEND_BUFFER_SIZE_LIMIT:512KB}
 
 management:
   endpoints:
