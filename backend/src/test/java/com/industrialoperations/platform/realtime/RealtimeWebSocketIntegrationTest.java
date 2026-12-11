@@ -4,8 +4,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.lang.reflect.Type;
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -19,23 +22,37 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.converter.StringMessageConverter;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
 import org.springframework.messaging.simp.stomp.StompSession;
 import org.springframework.messaging.simp.stomp.StompSessionHandlerAdapter;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.util.MimeType;
+import org.springframework.util.MimeTypeUtils;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.SubProtocolWebSocketHandler;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.industrialoperations.platform.AbstractIntegrationTest;
+import com.industrialoperations.platform.alert.AlertEvent;
+import com.industrialoperations.platform.alert.AlertEventType;
+import com.industrialoperations.platform.alert.AlertRuleType;
+import com.industrialoperations.platform.alert.AlertSeverity;
+import com.industrialoperations.platform.alert.AlertStatus;
+import com.industrialoperations.platform.state.MachineStateEvent;
 
 /**
  * End-to-end checks of the STOMP endpoint over a real WebSocket: the origin allowlist on the
  * handshake and the {@link InboundFrameGuard} on the clientInboundChannel. Also pins that the
- * slow-client send limits from configuration reach the handler that decorates every session.
+ * slow-client send limits from configuration reach the handler that decorates every session,
+ * and the JSON wire contract of the pushed events (ADR-013, section 4).
  *
  * <p>RANDOM_PORT starts the embedded server (the base class uses a MOCK web environment), so this
  * class gets its own application context. Unlike {@link InboundFrameGuardTest}, these tests fail
@@ -55,7 +72,11 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
     static final String ALLOWED_ORIGIN = "http://localhost:5173";
     private static final String FOREIGN_ORIGIN = "http://localhost:5500";
     private static final String TOPIC = "/topic/guard-check";
+    private static final String WARM_UP = "warm-up";
     private static final long TIMEOUT_SECONDS = 5;
+
+    // Only parses JSON text into trees; it plays no part in how the server serializes events.
+    private static final ObjectMapper JSON = new ObjectMapper();
 
     @LocalServerPort
     private int port;
@@ -66,13 +87,19 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
     @Autowired
     private SubProtocolWebSocketHandler subProtocolWebSocketHandler;
 
+    @Autowired
+    private ApplicationEventPublisher eventPublisher;
+
+    @Autowired
+    private TransactionTemplate transactionTemplate;
+
     private WebSocketStompClient stompClient;
     private final List<StompSession> sessions = new ArrayList<>();
 
     @BeforeEach
     void setUp() {
         stompClient = new WebSocketStompClient(new StandardWebSocketClient());
-        stompClient.setMessageConverter(new StringMessageConverter());
+        stompClient.setMessageConverter(new RawTextMessageConverter());
     }
 
     @AfterEach
@@ -100,7 +127,7 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
         BlockingQueue<String> received = new LinkedBlockingQueue<>();
         StompSession subscriber = connect(ALLOWED_ORIGIN, new StompSessionHandlerAdapter() { });
         subscriber.subscribe(TOPIC, collectInto(received));
-        awaitSubscriptionActive(received);
+        awaitSubscriptionActive(TOPIC, received);
 
         CompletableFuture<String> errorMessage = new CompletableFuture<>();
         StompSession attacker = connect(ALLOWED_ORIGIN, new StompSessionHandlerAdapter() {
@@ -136,6 +163,83 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
         assertThat(subProtocolWebSocketHandler.getSendBufferSizeLimit()).isEqualTo(64 * 1024);
     }
 
+    /*
+     * Wire contract tests. The browser reads field names as plain strings (msg.version), not
+     * through the Java record, so these tests do the same: the payload is taken as raw JSON text
+     * and compared with a hand-written expected document. Deserializing into AlertEvent instead
+     * would rename together with the record and stay green while the dashboard breaks.
+     *
+     * The events are built by hand and published inside an empty transaction: the subject here
+     * is record -> JSON -> WebSocket, not how AlertService fills the record (covered in
+     * RealtimeEventPublisherIntegrationTest). The transaction is still required, because the
+     * AFTER_COMMIT listener silently drops events published outside one.
+     */
+    @Test
+    void shouldPushAlertEventWithStableJsonContract() throws Exception {
+        BlockingQueue<String> received = subscribeAndWarmUp("/topic/alerts");
+
+        AlertEvent event = new AlertEvent(
+                AlertEventType.CREATED,
+                UUID.fromString("11111111-1111-1111-1111-111111111111"),
+                UUID.fromString("22222222-2222-2222-2222-222222222222"),
+                "sensor-temp-01",
+                AlertRuleType.HIGH_TEMPERATURE,
+                AlertSeverity.CRITICAL,
+                AlertStatus.ACTIVE,
+                new BigDecimal("95.50"),
+                new BigDecimal("90.00"),
+                Instant.parse("2026-12-11T10:15:30Z"),
+                null,
+                null,
+                3L);
+        publishInCommittedTransaction(event);
+
+        assertThat(parse(pollIgnoringWarmUps(received))).isEqualTo(parse("""
+                {
+                  "eventType": "CREATED",
+                  "alertId": "11111111-1111-1111-1111-111111111111",
+                  "machineId": "22222222-2222-2222-2222-222222222222",
+                  "sensorId": "sensor-temp-01",
+                  "ruleType": "HIGH_TEMPERATURE",
+                  "severity": "CRITICAL",
+                  "status": "ACTIVE",
+                  "currentValue": 95.50,
+                  "thresholdValue": 90.00,
+                  "triggeredAt": "2026-12-11T10:15:30Z",
+                  "acknowledgedAt": null,
+                  "resolvedAt": null,
+                  "version": 3
+                }
+                """));
+    }
+
+    @Test
+    void shouldPushMachineStateEventWithStableJsonContract() throws Exception {
+        BlockingQueue<String> received = subscribeAndWarmUp("/topic/machine-states");
+
+        MachineStateEvent event = new MachineStateEvent(
+                UUID.fromString("22222222-2222-2222-2222-222222222222"),
+                "sensor-temp-01",
+                Instant.parse("2026-12-11T10:15:30Z"),
+                Instant.parse("2026-12-11T10:15:30.250Z"),
+                new BigDecimal("72.40"),
+                new BigDecimal("0.35"),
+                41L);
+        publishInCommittedTransaction(event);
+
+        assertThat(parse(pollIgnoringWarmUps(received))).isEqualTo(parse("""
+                {
+                  "machineId": "22222222-2222-2222-2222-222222222222",
+                  "sensorId": "sensor-temp-01",
+                  "occurredAt": "2026-12-11T10:15:30Z",
+                  "receivedAt": "2026-12-11T10:15:30.250Z",
+                  "temperature": 72.40,
+                  "vibration": 0.35,
+                  "version": 41
+                }
+                """));
+    }
+
     private StompSession connect(String origin, StompSessionHandlerAdapter handler) throws Exception {
         WebSocketHttpHeaders headers = new WebSocketHttpHeaders();
         headers.setOrigin(origin);
@@ -150,15 +254,41 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
      * SUBSCRIBE is processed asynchronously and the simple broker sends no receipt, so publish
      * warm-up markers until one arrives; after that the subscription is known to be registered.
      */
-    private void awaitSubscriptionActive(BlockingQueue<String> received) throws InterruptedException {
+    private void awaitSubscriptionActive(String topic, BlockingQueue<String> received) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(TIMEOUT_SECONDS);
         while (System.nanoTime() < deadline) {
-            messagingTemplate.convertAndSend(TOPIC, "warm-up");
+            messagingTemplate.convertAndSend(topic, WARM_UP);
             if (received.poll(100, TimeUnit.MILLISECONDS) != null) {
                 return;
             }
         }
-        throw new AssertionError("Subscription to " + TOPIC + " was not active within " + TIMEOUT_SECONDS + "s");
+        throw new AssertionError("Subscription to " + topic + " was not active within " + TIMEOUT_SECONDS + "s");
+    }
+
+    private BlockingQueue<String> subscribeAndWarmUp(String topic) throws Exception {
+        BlockingQueue<String> received = new LinkedBlockingQueue<>();
+        StompSession subscriber = connect(ALLOWED_ORIGIN, new StompSessionHandlerAdapter() { });
+        subscriber.subscribe(topic, collectInto(received));
+        awaitSubscriptionActive(topic, received);
+        return received;
+    }
+
+    private void publishInCommittedTransaction(Object event) {
+        transactionTemplate.executeWithoutResult(status -> eventPublisher.publishEvent(event));
+    }
+
+    // Several warm-up markers may still be in flight when the subscription is confirmed.
+    private static String pollIgnoringWarmUps(BlockingQueue<String> received) throws InterruptedException {
+        String next;
+        do {
+            next = received.poll(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            assertThat(next).as("subscriber should receive the pushed event").isNotNull();
+        } while (next.equals(WARM_UP));
+        return next;
+    }
+
+    private static JsonNode parse(String json) throws Exception {
+        return JSON.readTree(json);
     }
 
     private static StompFrameHandler collectInto(BlockingQueue<String> received) {
@@ -173,5 +303,22 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
                 received.add((String) payload);
             }
         };
+    }
+
+    /*
+     * Hands every payload to the test as raw text. Warm-up markers arrive as text/plain, pushed
+     * events as application/json. A plain StringMessageConverter rejects JSON frames, and the
+     * client reports that only to StompSessionHandler.handleException, which the adapter leaves
+     * empty: the subscriber would simply never see the event.
+     */
+    private static final class RawTextMessageConverter extends StringMessageConverter {
+
+        @Override
+        protected boolean supportsMimeType(MessageHeaders headers) {
+            MimeType type = getMimeType(headers);
+            return type == null
+                    || MimeTypeUtils.TEXT_PLAIN.isCompatibleWith(type)
+                    || MimeTypeUtils.APPLICATION_JSON.isCompatibleWith(type);
+        }
     }
 }
