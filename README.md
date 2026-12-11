@@ -250,6 +250,6 @@ The cloud deployment runs the complete stack via Docker Compose: Mosquitto MQTT,
   - [x] STOMP/WebSocket push of committed alert and machine-state events (`AFTER_COMMIT`, `/topic/alerts`, `/topic/machine-states`, ADR-013)
   - [x] Origin allowlist and inbound frame guard against spoofed broadcasts (`InboundFrameGuard`, `RealtimeWebSocketIntegrationTest`)
   - [x] Slow-client send limits, configurable and pinned by tests (`SlowClientSessionLimitsTest`)
-  - [ ] Grafana panel for the outbound WebSocket queue
+  - [x] Grafana panel for the outbound WebSocket queue (`executor_queued_tasks`, `executor_active_threads`)
   - [ ] Live dashboard frontend (React + TypeScript), snapshot-on-connect with version-based gap detection
 

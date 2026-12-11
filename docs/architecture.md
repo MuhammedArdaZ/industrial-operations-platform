@@ -280,7 +280,7 @@ The platform enforces verification across unit, integration, and operational tie
   - Stateful alerting lifecycle, anti-spam deduplication, out-of-order suppression, and hysteresis auto-clearing (`AlertIntegrationTest.java`, ADR-010).
   - Actuator `/actuator/health` and Prometheus metrics export at `/actuator/prometheus` (ADR-009).
 - **Continuous Integration (GitHub Actions):** `.github/workflows/ci.yml` runs `./mvnw clean verify` with Testcontainers on every push and pull request.
-- **Observability Stack:** Prometheus (:9090) scrapes the application every 5 seconds; Grafana (:3000) provides pre-provisioned dashboards for telemetry ingestion, duplicates, percentiles, and JVM memory.
+- **Observability Stack:** Prometheus (:9090) scrapes the application every 5 seconds; Grafana (:3000) provides pre-provisioned dashboards for telemetry ingestion, duplicates, percentiles, JVM memory, and the WebSocket outbound queue (ADR-013).
 
 ## Architectural Decision Records (ADRs)
 
