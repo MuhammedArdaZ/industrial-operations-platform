@@ -26,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @WebMvcTest(AlertController.class)
 class AlertControllerTest {
@@ -42,13 +43,16 @@ class AlertControllerTest {
     void shouldAcknowledgeAlertSuccessfully() throws Exception {
         Alert alert = newActiveAlert();
         alert.acknowledge(ACKNOWLEDGED_AT);
+
+        ReflectionTestUtils.setField(alert, "version", 5L);
         when(alertService.acknowledgeAlert(alert.getId())).thenReturn(alert);
 
         mockMvc.perform(post("/api/v1/alerts/{alertId}/acknowledge", alert.getId()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(alert.getId().toString()))
                 .andExpect(jsonPath("$.status").value("ACKNOWLEDGED"))
-                .andExpect(jsonPath("$.acknowledgedAt").isNotEmpty());
+                .andExpect(jsonPath("$.acknowledgedAt").isNotEmpty())
+                .andExpect(jsonPath("$.version").value(5L));
     }
 
     @Test

@@ -33,7 +33,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.industrialoperations.platform.AbstractIntegrationTest;
 import com.industrialoperations.platform.machine.Machine;
 import com.industrialoperations.platform.machine.MachineRepository;
-import com.industrialoperations.platform.realtime.AlertEventLogger;
+import com.industrialoperations.platform.realtime.RealtimeEventPublisher;
 import com.industrialoperations.platform.sensor.Sensor;
 import com.industrialoperations.platform.sensor.SensorRepository;
 import com.industrialoperations.platform.state.MachineLatestStateRepository;
@@ -60,7 +60,7 @@ class AlertAcknowledgeRetryIntegrationTest extends AbstractIntegrationTest {
     private AlertRepository alertRepository;
 
     @MockitoSpyBean
-    private AlertEventLogger alertEventLogger;
+    private RealtimeEventPublisher realtimeEventPublisher;
 
     @Autowired
     private AlertService alertService;
@@ -103,7 +103,7 @@ class AlertAcknowledgeRetryIntegrationTest extends AbstractIntegrationTest {
         alertId = alertRepository.findAll().getFirst().getId();
 
         // Setup itself called saveAndFlush and published CREATED; only count what the test does.
-        clearInvocations(alertRepository, alertEventLogger);
+        clearInvocations(alertRepository, realtimeEventPublisher);
     }
 
     @AfterEach
@@ -165,7 +165,7 @@ class AlertAcknowledgeRetryIntegrationTest extends AbstractIntegrationTest {
         assertThat(stored.getVersion()).isEqualTo(2L);
 
         verify(alertRepository, times(2)).saveAndFlush(any());
-        verify(alertEventLogger, Mockito.never()).on(any());
+        verify(realtimeEventPublisher, Mockito.never()).on(any(AlertEvent.class));
     }
 
     @Test
@@ -183,7 +183,7 @@ class AlertAcknowledgeRetryIntegrationTest extends AbstractIntegrationTest {
         // The retry re-read the row, saw ACKNOWLEDGED and failed in Alert.acknowledge, before saving.
         verify(alertRepository, times(1)).saveAndFlush(any());
         verify(alertRepository, atLeast(2)).findById(alertId);
-        verify(alertEventLogger, Mockito.never()).on(any());
+        verify(realtimeEventPublisher, Mockito.never()).on(any(AlertEvent.class));
     }
 
     /**
@@ -218,7 +218,7 @@ class AlertAcknowledgeRetryIntegrationTest extends AbstractIntegrationTest {
 
     private List<AlertEvent> capturedEventsOfType(AlertEventType type) {
         ArgumentCaptor<AlertEvent> captor = ArgumentCaptor.forClass(AlertEvent.class);
-        verify(alertEventLogger, atLeast(0)).on(captor.capture());
+        verify(realtimeEventPublisher, atLeast(0)).on(captor.capture());
         return captor.getAllValues().stream()
                 .filter(event -> event.eventType() == type)
                 .toList();

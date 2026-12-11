@@ -78,7 +78,7 @@ Sensor Simulator -> MQTT Broker -> Spring Boot MQTT Ingestion -> Kafka Producer 
 Only select an item when it supports a clear learning or operational objective:
 
 - Maintenance work orders associated with machines and triggered alerts.
-- Live Factory Floor Web UI (WebSocket / Server-Sent Events).
+- Live Factory Floor Web UI (WebSocket / Server-Sent Events). **In progress:** backend push over STOMP/WebSocket is implemented (ADR-013); the Grafana outbound-queue panel and the dashboard frontend remain.
 - OpenAPI / Swagger interactive documentation (`springdoc-openapi`).
 - OpenTelemetry and distributed tracing.
 - Toxiproxy and network partition chaos testing.

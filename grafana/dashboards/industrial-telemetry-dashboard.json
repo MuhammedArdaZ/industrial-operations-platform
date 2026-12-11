@@ -517,6 +517,73 @@
       ],
       "title": "Backend JVM Heap Memory",
       "type": "timeseries"
+    },
+    {
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "id": 103,
+      "title": "Real-Time Push (WebSocket)",
+      "type": "row"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "Prometheus"
+      },
+      "description": "Outbound STOMP sends waiting for a clientOutboundChannel thread, and threads currently writing to browsers. The queue is unbounded by design (ADR-013): a sustained rise in queued sends means slow or stuck browsers are costing heap, not Kafka consumer throughput.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15
+          },
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 24,
+        "x": 0,
+        "y": 22
+      },
+      "id": 9,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "Prometheus"
+          },
+          "editorMode": "code",
+          "expr": "executor_queued_tasks{name=\"clientOutboundChannelExecutor\"}",
+          "legendFormat": "Queued sends",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "Prometheus"
+          },
+          "editorMode": "code",
+          "expr": "executor_active_threads{name=\"clientOutboundChannelExecutor\"}",
+          "legendFormat": "Active outbound threads",
+          "refId": "B"
+        }
+      ],
+      "title": "WebSocket Outbound Queue (clientOutboundChannel)",
+      "type": "timeseries"
     }
   ],
   "refresh": "5s",
