@@ -2,9 +2,11 @@ package com.industrialoperations.platform.realtime;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 
 import java.lang.reflect.Type;
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -48,11 +50,14 @@ import com.industrialoperations.platform.alert.AlertSeverity;
 import com.industrialoperations.platform.alert.AlertStatus;
 import com.industrialoperations.platform.state.MachineStateEvent;
 
+import io.micrometer.core.instrument.MeterRegistry;
+
 /**
  * End-to-end checks of the STOMP endpoint over a real WebSocket: the origin allowlist on the
  * handshake and the {@link InboundFrameGuard} on the clientInboundChannel. Also pins that the
  * slow-client send limits from configuration reach the handler that decorates every session,
- * and the JSON wire contract of the pushed events (ADR-013, section 4).
+ * the JSON wire contract of the pushed events (ADR-013, section 4), and that the WebSocket
+ * session metrics read the handler that serves /ws.
  *
  * <p>RANDOM_PORT starts the embedded server (the base class uses a MOCK web environment), so this
  * class gets its own application context. Unlike {@link InboundFrameGuardTest}, these tests fail
@@ -75,6 +80,10 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
     private static final String WARM_UP = "warm-up";
     private static final long TIMEOUT_SECONDS = 5;
 
+    // Literals on purpose, as in WebSocketSessionMetricsTest: they are the Grafana contract.
+    private static final String ACTIVE_SESSIONS = "websocket.sessions.active";
+    private static final String LIMIT_EXCEEDED_SESSIONS = "websocket.sessions.limit_exceeded";
+
     // Only parses JSON text into trees; it plays no part in how the server serializes events.
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -92,6 +101,9 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
 
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private MeterRegistry meterRegistry;
 
     private WebSocketStompClient stompClient;
     private final List<StompSession> sessions = new ArrayList<>();
@@ -238,6 +250,41 @@ class RealtimeWebSocketIntegrationTest extends AbstractIntegrationTest {
                   "version": 41
                 }
                 """));
+    }
+
+    /*
+     * Session metrics. WebSocketSessionMetricsTest feeds the meters mocked stats; these tests
+     * check the wiring in the real context: the meters must read the stats of the handler that
+     * serves /ws, so a real STOMP connection moves the gauge. If the stats were not connected,
+     * both meters would report NaN and neither test could pass.
+     */
+    @Test
+    void shouldCountActiveWebSocketSessionInGauge() throws Exception {
+        // Sessions that earlier tests in this class disconnected may still be closing on the
+        // server, so wait for a clean start instead of asserting it.
+        awaitActiveSessions(0);
+
+        StompSession session = connect(ALLOWED_ORIGIN, new StompSessionHandlerAdapter() { });
+        awaitActiveSessions(1);
+
+        // disconnect() returns before the server has handled the close; the server lowers the
+        // count later, on its own thread, so this has to poll as well.
+        session.disconnect();
+        awaitActiveSessions(0);
+    }
+
+    @Test
+    void shouldReportZeroLimitExceededSessionsFromRealHandler() {
+        // Zero, not NaN: NaN would mean the stats are not connected to the handler. No test in
+        // this class exceeds the send limits; SlowClientSessionLimitsTest covers that path.
+        assertThat(meterRegistry.get(LIMIT_EXCEEDED_SESSIONS).functionCounter().count()).isZero();
+    }
+
+    private void awaitActiveSessions(double expected) {
+        await().atMost(Duration.ofSeconds(TIMEOUT_SECONDS)).untilAsserted(() ->
+                assertThat(meterRegistry.get(ACTIVE_SESSIONS).gauge().value())
+                        .as("active WebSocket sessions")
+                        .isEqualTo(expected));
     }
 
     private StompSession connect(String origin, StompSessionHandlerAdapter handler) throws Exception {
