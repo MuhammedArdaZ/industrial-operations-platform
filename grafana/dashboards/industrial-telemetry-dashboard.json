@@ -549,7 +549,7 @@
       },
       "gridPos": {
         "h": 7,
-        "w": 24,
+        "w": 12,
         "x": 0,
         "y": 22
       },
@@ -583,6 +583,74 @@
         }
       ],
       "title": "WebSocket Outbound Queue (clientOutboundChannel)",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "prometheus",
+        "uid": "Prometheus"
+      },
+      "description": "Connected STOMP browser sessions, and sessions the server closed in the last 5 minutes for exceeding the send time or buffer size limit (ADR-013). The closes are plotted with increase() because the counter is cumulative and resets to zero on restart; the value is extrapolated over the window and can be fractional. Any non-zero close count means a browser was too slow to keep up.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "drawStyle": "line",
+            "fillOpacity": 15
+          },
+          "decimals": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byFrameRefID",
+              "options": "B"
+            },
+            "properties": [
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 22
+      },
+      "id": 10,
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "Prometheus"
+          },
+          "editorMode": "code",
+          "expr": "websocket_sessions_active",
+          "legendFormat": "Active sessions",
+          "refId": "A"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "Prometheus"
+          },
+          "editorMode": "code",
+          "expr": "increase(websocket_sessions_limit_exceeded_total[5m])",
+          "legendFormat": "Limit-exceeded closes (5m)",
+          "refId": "B"
+        }
+      ],
+      "title": "WebSocket Sessions",
       "type": "timeseries"
     }
   ],
