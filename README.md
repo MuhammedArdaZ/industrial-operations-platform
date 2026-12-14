@@ -251,5 +251,6 @@ The cloud deployment runs the complete stack via Docker Compose: Mosquitto MQTT,
   - [x] Origin allowlist and inbound frame guard against spoofed broadcasts (`InboundFrameGuard`, `RealtimeWebSocketIntegrationTest`)
   - [x] Slow-client send limits, configurable and pinned by tests (`SlowClientSessionLimitsTest`)
   - [x] Grafana panel for the outbound WebSocket queue (`executor_queued_tasks`, `executor_active_threads`)
+  - [x] WebSocket session metrics exported to Prometheus and plotted in Grafana (`websocket_sessions_active`, `websocket_sessions_limit_exceeded_total`, `WebSocketSessionMetrics`)
   - [ ] Live dashboard frontend (React + TypeScript), snapshot-on-connect with version-based gap detection
 
