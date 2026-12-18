@@ -29,6 +29,10 @@ public class AlertController {
 
     @GetMapping
     @ApiResponse(
+        responseCode = "200",
+        description = "Open alerts matching the status filter. Without a filter, only ACTIVE alerts are returned."
+    )
+    @ApiResponse(
         responseCode = "400", 
         description = """
                 The `status` filter contains a value outside the open set (`ACTIVE`, `ACKNOWLEDGED`) \
@@ -50,6 +54,9 @@ public class AlertController {
     }
 
     @GetMapping("/machines/{machineId}")
+    @ApiResponse(responseCode = "200",
+                description = "All alerts of the machine, including RESOLVED, newest first. An unknown machineId returns an empty list, not 404."
+    )
     public ResponseEntity<List<AlertResponse>> getAlertsByMachine(@PathVariable UUID machineId) {
         List<AlertResponse> alerts = alertService.getAlertsByMachine(machineId)
                 .stream()
@@ -60,6 +67,10 @@ public class AlertController {
     }
 
     @PostMapping("/{alertId}/acknowledge")
+    @ApiResponse(
+        responseCode = "200",
+        description = "The alert was marked ACKNOWLEDGED; the body is its updated state."
+    )
     @ApiResponse(
         responseCode = "404",
         description = "Alert not found with given alertId", 
