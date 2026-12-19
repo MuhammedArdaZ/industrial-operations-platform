@@ -79,7 +79,7 @@ Only select an item when it supports a clear learning or operational objective:
 
 - Maintenance work orders associated with machines and triggered alerts.
 - Live Factory Floor Web UI (WebSocket / Server-Sent Events). **In progress:** backend push over STOMP/WebSocket is implemented (ADR-013), with Grafana panels for the outbound queue and WebSocket sessions; the dashboard frontend remains.
-- OpenAPI / Swagger interactive documentation (`springdoc-openapi`).
+- OpenAPI / Swagger interactive documentation (`springdoc-openapi`). **Done:** springdoc-openapi generates an OpenAPI 3.1 spec (`/v3/api-docs`) and Swagger UI (`/swagger-ui.html`); its main consumer is the dashboard frontend, which will generate TypeScript types from the spec. The WebSocket push is documented by hand in `docs/realtime-api.md`.
 - OpenTelemetry and distributed tracing.
 - Toxiproxy and network partition chaos testing.
 - Kubernetes deployment manifests.

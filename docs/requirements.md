@@ -59,7 +59,7 @@ The initial release is a single modular Spring Boot application. It is intended 
 - Maintenance work orders associated with machines and triggered alerts.
 - Dynamic machine-specific alert thresholds and multi-tier warning severity (`AlertSeverity.WARNING`).
 - Live Factory Floor Web UI (WebSocket / Server-Sent Events).
-- OpenAPI / Swagger interactive documentation (`springdoc-openapi`).
+- OpenAPI / Swagger interactive documentation (`springdoc-openapi`). **Delivered:** OpenAPI 3.1 spec at `/v3/api-docs`, Swagger UI at `/swagger-ui.html`.
 - OpenTelemetry and distributed tracing.
 
 ## Non-functional requirements
