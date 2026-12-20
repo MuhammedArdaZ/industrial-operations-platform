@@ -3,8 +3,6 @@ package com.industrialoperations.platform.realtime;
 import java.util.EnumSet;
 import java.util.Set;
 
-import javax.management.RuntimeErrorException;
-
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.messaging.Message;

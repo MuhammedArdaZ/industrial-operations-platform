@@ -37,6 +37,8 @@ Four constraints shape the design:
 
 The event records are serialized as JSON and sent as they are, so the records are the wire contract. Changes follow the REST rules in this repository: additive and backward compatible (new nullable fields are fine; renames and removals need a documented migration). Approximate frame sizes, STOMP headers included: `MachineStateEvent` ~380 bytes, `AlertEvent` ~510 bytes.
 
+The client-facing description of both payloads, the topics and the client responsibilities is in [docs/realtime-api.md](../realtime-api.md).
+
 ### 5. Inbound hardening
 
 - **Origin allowlist** (`platform.realtime.allowed-origins`, `REALTIME_ALLOWED_ORIGINS`, default `http://localhost:5173`, never `*`). Browsers send an `Origin` header with the handshake but do not apply CORS to WebSocket, so the server rejects other origins with 403.

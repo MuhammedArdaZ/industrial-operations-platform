@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
@@ -23,11 +24,12 @@ public class SensorController {
     }
 
     @PostMapping("/{machineId}/sensors")
-    public ResponseEntity<SensorResponse> createSensor(@PathVariable UUID machineId,
+    @ResponseStatus(HttpStatus.CREATED)
+    public SensorResponse createSensor(@PathVariable UUID machineId,
             @RequestBody RegisterSensorRequest request) {
         Sensor sensor = sensorService.registerSensor(machineId, request.sensorId(), request.name(), request.type());
 
-        return ResponseEntity.status(HttpStatus.CREATED).body(SensorResponse.from(sensor));
+        return SensorResponse.from(sensor);
     }
 
     @GetMapping("/{machineId}/sensors")
