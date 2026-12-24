@@ -149,6 +149,6 @@ client.activate();
 
 ## Known gaps
 
-- **REST has no CORS configuration.** A page served from `http://localhost:5173` can open the WebSocket (it is covered by the origin allowlist above) but the browser will block its `fetch` calls to `http://localhost:8080/api/...`. The frontend must either proxy `/api` through the dev server or the backend must add a CORS mapping for the same origins. To be decided when the frontend is built.
+- **REST has no CORS configuration.** A page served from `http://localhost:5173` can open the WebSocket (it is covered by the origin allowlist above), but the browser blocks its `fetch` calls to `http://localhost:8080/api/...`. This repository's frontend avoids the problem in development by proxying `/api` and `/ws` through the Vite dev server (`frontend/vite.config.ts`), so the page and the API share one origin. A client served from any other origin still needs a CORS mapping on the backend. How the built frontend is served in production is not decided yet.
 - **Single backend instance only.** The broker runs in memory, so with two instances a browser would see only the changes made on the instance it is connected to (ADR-013, "Scaling path").
 - **No machine-level filtering.** Every browser receives every machine's updates.
