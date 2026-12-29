@@ -9,19 +9,17 @@ function App() {
   const [connected, setConnected] = useState(false)
 
   useEffect(() => {
+    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
     async function load() {
       const response = await fetch('/api/v1/alerts?status=ACTIVE,ACKNOWLEDGED')
-      if (!response.ok) {
+      if (!response.ok){
         throw new Error(`HTTP ${response.status}`)
       }
       const data = await response.json()
       setAlerts(data)
+      setError(null)
     }
-    load().catch((e) => setError(String(e)))
-  }, [])
 
-  useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
     const client = new Client({
       brokerURL: `${protocol}://${window.location.host}/ws`,
       reconnectDelay: 5000,
@@ -32,6 +30,7 @@ function App() {
           const event = JSON.parse(message.body)
           console.log(`alert event`, event)
         })
+        load().catch(e => setError(String(e)))
 
       },
       onWebSocketClose: () => {
@@ -46,18 +45,12 @@ function App() {
     }
   }, [])
 
-  // Early return
-  if (error) return <p>Error: {error}</p>
-  if (alerts === null) return <p>Loading...</p>
-
   return (
-  <>
-    <h1>Active Alerts Count: {alerts.length}</h1>
-    <p>WebSocket: {connected ? "connected" : "disconnected"}</p>
-  </>
+    <>
+      <p>WebSocket: {connected ? 'connected' : 'disconnected'}</p>
+      {error && <p>Error: {error}</p>}
+      {alerts === null ? <p>Loading...</p> : <h1>Active Alerts Count: {alerts.length}</h1>}
+    </>
   )
 }
-
-
-
 export default App
