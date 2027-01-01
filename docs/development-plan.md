@@ -78,8 +78,8 @@ Sensor Simulator -> MQTT Broker -> Spring Boot MQTT Ingestion -> Kafka Producer 
 Only select an item when it supports a clear learning or operational objective:
 
 - Maintenance work orders associated with machines and triggered alerts.
-- Live Factory Floor Web UI (WebSocket / Server-Sent Events). **In progress:** backend push over STOMP/WebSocket is implemented (ADR-013), with Grafana panels for the outbound queue and WebSocket sessions; the dashboard frontend remains.
-- OpenAPI / Swagger interactive documentation (`springdoc-openapi`). **Done:** springdoc-openapi generates an OpenAPI 3.1 spec (`/v3/api-docs`) and Swagger UI (`/swagger-ui.html`); its main consumer is the dashboard frontend, which will generate TypeScript types from the spec. The WebSocket push is documented by hand in `docs/realtime-api.md`.
+- Live Factory Floor Web UI (WebSocket / Server-Sent Events). **In progress:** backend push over STOMP/WebSocket is implemented (ADR-013), with Grafana panels for the outbound queue and WebSocket sessions, and the dashboard frontend shows live alerts and machine states. Serving the built frontend in production and frontend tests in CI remain.
+- OpenAPI / Swagger interactive documentation (`springdoc-openapi`). **Done:** springdoc-openapi generates an OpenAPI 3.1 spec (`/v3/api-docs`) and Swagger UI (`/swagger-ui.html`); its main consumer is the dashboard frontend, which declares its TypeScript types by hand for now; generating them from the spec is still open. The WebSocket push is documented by hand in `docs/realtime-api.md`.
 - OpenTelemetry and distributed tracing.
 - Toxiproxy and network partition chaos testing.
 - Kubernetes deployment manifests.

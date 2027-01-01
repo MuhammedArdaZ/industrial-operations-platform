@@ -1,98 +1,73 @@
-import { useEffect, useState } from 'react'
-import { Client } from '@stomp/stompjs'
-
-type Alert = { id: string; status: string; version: number }
-
-type AlertEvent = { alertId: string; status: string; version: number }
-
-function applyEvent(alerts: Alert[], event: AlertEvent): Alert[] {
-  const others = alerts.filter((a) => a.id !== event.alertId)
-  if (event.status === 'RESOLVED') {
-    return others
-  }
-  return [...others, { id: event.alertId, status: event.status, version: event.version }]
-}
+import { useEffect, useRef, useState } from 'react'
+import { AlertList } from './AlertList'
+import { errorMessage, initialFeedState, startLiveFeed } from './liveFeed'
+import type { LiveFeed } from './liveFeed'
+import { MachineGrid } from './MachineGrid'
 
 function App() {
-  const [alerts, setAlerts] = useState<Alert[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
-  const [connected, setConnected] = useState(false)
+  const [state, setState] = useState(initialFeedState)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  const feed = useRef<LiveFeed | null>(null)
 
   useEffect(() => {
-    const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws'
-    let currentConnection = 0
-
-    const client = new Client({
-      brokerURL: `${protocol}://${window.location.host}/ws`,
-      reconnectDelay: 5000,
-      onConnect: () => {
-        const connection = ++currentConnection
-        // Last version seen per alert. Kept for resolved alerts too, so a late event cannot bring them back.
-        const versions = new Map<string, number>()
-        // Events that arrive while the snapshot loads; null once the snapshot is applied.
-        let buffer: AlertEvent[] | null = []
-
-        function isNew(event: AlertEvent): boolean {
-          const known = versions.get(event.alertId)
-          if (known !== undefined && event.version <= known) {
-            return false
-          }
-          versions.set(event.alertId, event.version)
-          return true
-        }
-
-        async function loadSnapshot() {
-          const response = await fetch('/api/v1/alerts?status=ACTIVE,ACKNOWLEDGED')
-          if (!response.ok) {
-            throw new Error(`HTTP ${response.status}`)
-          }
-          const snapshot: Alert[] = await response.json()
-          // A newer connection has started its own snapshot; this one is outdated.
-          if (connection !== currentConnection) {
-            return
-          }
-          snapshot.forEach((alert) => versions.set(alert.id, alert.version))
-          const merged = (buffer ?? []).filter(isNew).reduce(applyEvent, snapshot)
-          buffer = null
-          setAlerts(merged)
-          setError(null)
-        }
-
-        setConnected(true)
-
-        // Subscribe before loading the snapshot, so no change is missed in between.
-        client.subscribe('/topic/alerts', (message) => {
-          const event: AlertEvent = JSON.parse(message.body)
-          if (buffer !== null) {
-            buffer.push(event)
-          } else if (isNew(event)) {
-            setAlerts((prev) => applyEvent(prev ?? [], event))
-          }
-        })
-        loadSnapshot().catch((e) => {
-          if (connection === currentConnection) {
-            setError(String(e))
-          }
-        })
-      },
-      onWebSocketClose: () => {
-        setConnected(false)
-      },
-    })
-    
-    client.activate()
-
-    return () => {
-      client.deactivate()
-    }
+    const liveFeed = startLiveFeed(setState)
+    feed.current = liveFeed
+    return () => liveFeed.stop()
   }, [])
 
+  // Re-renders the "12 s ago" texts; without it a silent machine would look fresh forever.
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [])
+
+  async function acknowledge(alertId: string) {
+    setActionError(null)
+    try {
+      await feed.current?.acknowledge(alertId)
+    } catch (e) {
+      setActionError(`Could not acknowledge the alert: ${errorMessage(e)}`)
+    }
+  }
+
+  const { connected, error, alerts, machines, machineNames } = state
+
   return (
-    <>
-      <p>WebSocket: {connected ? 'connected' : 'disconnected'}</p>
-      {error && <p>Error: {error}</p>}
-      {alerts === null ? <p>Loading...</p> : <h1>Active Alerts Count: {alerts.length}</h1>}
-    </>
+    <main>
+      <header>
+        <h1>Factory floor</h1>
+        <p className={connected ? 'connection' : 'connection offline'} role="status">
+          {connected ? 'Live' : 'Disconnected'}
+        </p>
+      </header>
+
+      {!connected && alerts !== null && (
+        <p className="notice" role="alert">
+          Connection lost. The values below may be out of date. Reconnecting…
+        </p>
+      )}
+      {error && (
+        <p className="notice" role="alert">
+          {error}. Retrying…
+        </p>
+      )}
+      {actionError && (
+        <p className="notice" role="alert">
+          {actionError} <button onClick={() => setActionError(null)}>Dismiss</button>
+        </p>
+      )}
+
+      {alerts === null || machines === null ? (
+        <p>Loading…</p>
+      ) : (
+        <>
+          <AlertList alerts={alerts} machineNames={machineNames} onAcknowledge={acknowledge} />
+          <MachineGrid machines={machines} alerts={alerts} machineNames={machineNames} now={now} />
+        </>
+      )}
+    </main>
   )
 }
+
 export default App
