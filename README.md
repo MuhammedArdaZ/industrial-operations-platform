@@ -221,7 +221,7 @@ Open [`http://localhost:5173`](http://localhost:5173). The page currently shows 
 
 The browser talks only to the Vite dev server, which forwards `/api` and `/ws` to `http://localhost:8080` (`frontend/vite.config.ts`). The page and the API therefore share one origin, and the backend needs no CORS configuration. For that reason the frontend uses relative URLs such as `/api/v1/alerts`: an absolute `http://localhost:8080/...` URL bypasses the proxy, and the browser blocks the response with a CORS error. If the backend is down, the proxy answers `502 Bad Gateway`. How the built frontend is served in production is not decided yet.
 
-*(Tip: The default simulator stays below the alert thresholds, so the count is usually 0. To produce alerts, stop the simulator container and run it with spikes: `docker compose --profile simulator stop simulator`, then `docker compose --profile simulator run --rm simulator --chaos-abnormal 0.9`. Reload the page to see the new count; it does not update live yet.)*
+*(Tip: The default simulator stays below the alert thresholds, so the count is usually 0. To produce alerts, stop the simulator container and run it with spikes: `docker compose --profile simulator stop simulator`, then `docker compose --profile simulator run --rm simulator --chaos-abnormal 0.9`. The count updates live, without reloading the page.)*
 
 ---
 
