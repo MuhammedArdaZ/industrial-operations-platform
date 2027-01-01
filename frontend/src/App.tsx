@@ -3,6 +3,16 @@ import { Client } from '@stomp/stompjs'
 
 type Alert = { id: string; status: string }
 
+type AlertEvent = { alertId: string; status: string; version: number }
+
+function applyEvent(alerts: Alert[], event: AlertEvent): Alert[] {
+  const others = alerts.filter((a) => a.id !== event.alertId)
+  if (event.status === 'RESOLVED') {
+    return others
+  }
+  return [...others, { id: event.alertId, status: event.status }]
+}
+
 function App() {
   const [alerts, setAlerts] = useState<Alert[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -27,8 +37,8 @@ function App() {
         setConnected(true)
         
         client.subscribe('/topic/alerts', (message) => {
-          const event = JSON.parse(message.body)
-          console.log(`alert event`, event)
+          const event: AlertEvent = JSON.parse(message.body)
+          setAlerts((prev) => (prev === null ? prev : applyEvent(prev, event)))
         })
         load().catch(e => setError(String(e)))
 
